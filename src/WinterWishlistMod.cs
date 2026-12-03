@@ -45,6 +45,7 @@ namespace WinterWishlist
             }
 
             GameInput.SetBlocked(false);
+            MainWindow.RestoreCursor();
             Prefs?.SaveToFile();
         }
 
@@ -59,6 +60,10 @@ namespace WinterWishlist
         {
             try
             {
+                CheatState.OnSceneChanged();
+                MainWindow.ClearIconCache();
+                UiLang.Invalidate();
+
                 if (MainWindow.IsOpen)
                     Log.Msg("Окно открыто во время смены сцены — каталог остаётся прежним");
             }

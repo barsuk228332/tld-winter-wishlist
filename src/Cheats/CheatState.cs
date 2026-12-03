@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Il2Cpp;
 using Il2CppTLD.IntBackedUnit;
 using UnityEngine;
@@ -32,7 +33,7 @@ namespace WinterWishlist.Cheats
         private static float _nextTick;
         private static bool _carryCaptured;
         private static ItemWeight _carryOriginal;
-        private static bool _errorLogged;
+        private static readonly HashSet<string> LoggedFailures = new HashSet<string>();
 
         internal static void Tick()
         {
@@ -42,99 +43,137 @@ namespace WinterWishlist.Cheats
             Apply();
         }
 
-        /// <summary>Применяет включённые эффекты. Вызывается часто, поэтому всё в try/catch.</summary>
+        /// <summary>Применяет включённые эффекты. Каждый эффект изолирован, чтобы один сбой не отключал остальные.</summary>
         internal static void Apply()
         {
-            try
-            {
-                if (God)
-                    ApplyGod(true);
+            if (God)
+                Safe("бессмертие", () => ApplyGod(true));
 
-                if (KeepHealth)
+            if (KeepHealth)
+            {
+                Safe("здоровье", () =>
                 {
                     var condition = GameManager.GetConditionComponent();
                     if (condition != null)
                         condition.m_CurrentHP = condition.m_MaxHP;
-                }
+                });
+            }
 
-                if (NoHunger)
+            if (NoHunger)
+            {
+                Safe("голод", () =>
                 {
                     var hunger = GameManager.GetHungerComponent();
                     if (hunger != null)
                         hunger.m_CurrentReserveCalories = hunger.m_MaxReserveCalories;
-                }
+                });
+            }
 
-                if (NoThirst)
+            if (NoThirst)
+            {
+                Safe("жажда", () =>
                 {
                     var thirst = GameManager.GetThirstComponent();
                     if (thirst != null)
                         thirst.m_CurrentThirst = 0f;
-                }
+                });
+            }
 
-                if (NoFatigue)
+            if (NoFatigue)
+            {
+                Safe("усталость", () =>
                 {
                     var fatigue = GameManager.GetFatigueComponent();
                     if (fatigue != null)
                         fatigue.m_CurrentFatigue = 0f;
-                }
+                });
+            }
 
-                if (NoFreezing)
+            if (NoFreezing)
+            {
+                Safe("замерзание", () =>
                 {
                     var freezing = GameManager.GetFreezingComponent();
                     if (freezing != null)
                         freezing.m_CurrentFreezing = 0f;
-                }
+                });
+            }
 
-                if (UnlimitedSprint || UnlimitedStamina || NoSprains)
+            if (UnlimitedSprint || UnlimitedStamina || NoSprains)
+            {
+                Safe("движение", () =>
                 {
                     var movement = GameManager.GetPlayerMovementComponent();
-                    if (movement != null)
-                    {
-                        if (UnlimitedSprint)
-                            PlayerMovement.m_UnlimitedSprint = true;
-                        if (UnlimitedStamina)
-                            movement.m_SprintStamina = movement.m_MaxSprintStamina;
-                        if (NoSprains)
-                            movement.m_ForceNoRandomSprain = true;
-                    }
-                }
+                    if (movement == null)
+                        return;
 
-                if (UnlimitedCarry)
+                    if (UnlimitedSprint)
+                        PlayerMovement.m_UnlimitedSprint = true;
+                    if (UnlimitedStamina)
+                        movement.m_SprintStamina = movement.m_MaxSprintStamina;
+                    if (NoSprains)
+                        movement.m_ForceNoRandomSprain = true;
+                });
+            }
+
+            if (UnlimitedCarry)
+            {
+                Safe("грузоподъёмность", () =>
                 {
                     var encumber = GameManager.GetEncumberComponent();
-                    if (encumber != null)
-                    {
-                        if (!_carryCaptured)
-                        {
-                            _carryOriginal = encumber.m_MaxCarryCapacity;
-                            _carryCaptured = true;
-                        }
-                        encumber.m_MaxCarryCapacity = ItemWeight.FromKilograms(InfiniteCarryCapacity);
-                    }
-                }
+                    if (encumber == null)
+                        return;
 
-                if (SuppressFrostbite)
+                    if (!_carryCaptured)
+                    {
+                        _carryOriginal = encumber.m_MaxCarryCapacity;
+                        _carryCaptured = true;
+                    }
+                    encumber.m_MaxCarryCapacity = ItemWeight.FromKilograms(InfiniteCarryCapacity);
+                });
+            }
+
+            if (SuppressFrostbite)
+            {
+                Safe("обморожение", () =>
                 {
                     var frostbite = GameManager.GetFrostbiteComponent();
                     if (frostbite != null)
                         frostbite.SetSuppressFrostbite(true);
-                }
+                });
+            }
 
-                if (SuppressHypothermia)
+            if (SuppressHypothermia)
+            {
+                Safe("гипотермия", () =>
                 {
                     var hypothermia = GameManager.GetHypothermiaComponent();
                     if (hypothermia != null)
                         hypothermia.SetSuppressHypothermia(true);
-                }
+                });
+            }
+        }
+
+        private static void Safe(string name, Action action)
+        {
+            try
+            {
+                action();
             }
             catch (Exception e)
             {
-                if (!_errorLogged)
-                {
-                    _errorLogged = true;
-                    WinterWishlistMod.Log.Warning("Читы: " + e.Message);
-                }
+                if (LoggedFailures.Add(name))
+                    WinterWishlistMod.Log.Warning("Чит '" + name + "': " + e.Message);
             }
+        }
+
+        internal static void OnSceneChanged()
+        {
+            if (UnlimitedCarry)
+                return;
+
+            _carryCaptured = false;
+            _carryOriginal = default;
         }
 
         private static void ApplyGod(bool on)

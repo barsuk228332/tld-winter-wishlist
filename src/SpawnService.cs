@@ -32,7 +32,13 @@ namespace WinterWishlist
                     }
                     LastToFeet = true;
                     var dropped = pm.InstantiateItemAtPlayersFeet(prefab, count);
-                    if (dropped != null && condition < 0.999f)
+                    if (dropped == null)
+                    {
+                        error = "не удалось создать предмет под ногами";
+                        return null;
+                    }
+
+                    if (condition < 0.999f)
                     {
                         try
                         {
@@ -49,7 +55,10 @@ namespace WinterWishlist
                 if (entry.Prefab != null)
                 {
                     LastToFeet = false;
-                    return pm.InstantiateItemInPlayerInventory(entry.Prefab, count, condition);
+                    var spawned = pm.InstantiateItemInPlayerInventory(entry.Prefab, count, condition);
+                    if (spawned == null)
+                        error = "не удалось создать предмет в инвентаре";
+                    return spawned;
                 }
 
                 var item = pm.AddItemCONSOLE(entry.Id, count, condition);

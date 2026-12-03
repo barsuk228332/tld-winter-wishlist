@@ -83,13 +83,10 @@ namespace WinterWishlist.Cheats
                 return true;
             });
 
-            cured += Cure("Перелом тела", () =>
+            cured += CureUncounted("Перелом тела", () =>
             {
                 var c = GameManager.GetBrokenBody();
-                if (c == null)
-                    return false;
-                c.Cure(AfflictionOptions.None);
-                return true;
+                c?.Cure(AfflictionOptions.None);
             });
 
             cured += Cure("Головная боль", () =>
@@ -182,31 +179,19 @@ namespace WinterWishlist.Cheats
                 return true;
             });
 
-            cured += Cure("Удушье", () =>
+            cured += CureUncounted("Удушье", () =>
             {
-                var c = GameManager.GetSuffocatingComponent();
-                if (c == null)
-                    return false;
-                c.StopSuffocating();
-                return true;
+                GameManager.GetSuffocatingComponent()?.StopSuffocating();
             });
 
-            cured += Cure("Стимулятор", () =>
+            cured += CureUncounted("Стимулятор", () =>
             {
-                var c = GameManager.GetEmergencyStimComponent();
-                if (c == null)
-                    return false;
-                c.ResetEmergencyStim();
-                return true;
+                GameManager.GetEmergencyStimComponent()?.ResetEmergencyStim();
             });
 
-            cured += Cure("Смертельная травма", () =>
+            cured += CureUncounted("Смертельная травма", () =>
             {
-                var c = GameManager.GetCheatDeathAffliction();
-                if (c == null)
-                    return false;
-                c.Cure(AfflictionOptions.None);
-                return true;
+                GameManager.GetCheatDeathAffliction()?.Cure(AfflictionOptions.None);
             });
 
             return cured > 0
@@ -225,6 +210,23 @@ namespace WinterWishlist.Cheats
                 WinterWishlistMod.Log.Warning("Лечение (" + name + "): " + e.Message);
                 return 0;
             }
+        }
+
+        /// <summary>
+        /// Выполняет лечение, но не засчитывает его: компоненты вроде BrokenBody
+        /// существуют всегда, и по ним нельзя понять, была ли болезнь активна.
+        /// </summary>
+        private static int CureUncounted(string name, Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception e)
+            {
+                WinterWishlistMod.Log.Warning("Лечение (" + name + "): " + e.Message);
+            }
+            return 0;
         }
     }
 }

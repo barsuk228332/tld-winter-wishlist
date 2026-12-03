@@ -41,7 +41,12 @@ namespace WinterWishlist
         private static float _statusUntil;
 
         private static KeyCode _hotkey = KeyCode.F7;
-        private static float _lastErrorLog;
+        private static float _lastDrawErrorLog;
+        private static float _lastIconErrorLog;
+
+        private static bool _cursorSaved;
+        private static bool _cursorVisibleBefore;
+        private static CursorLockMode _cursorLockBefore;
 
         internal static bool IsOpen => _open;
 
@@ -131,12 +136,14 @@ namespace WinterWishlist
 
             if (open)
             {
+                SaveCursorState();
                 ItemCatalog.EnsureBuilt();
                 FilterItems();
                 _scroll = Vector2.zero;
             }
             else
             {
+                RestoreCursorState();
                 SavePreferences();
             }
         }
@@ -156,6 +163,29 @@ namespace WinterWishlist
             Cursor.lockState = CursorLockMode.None;
         }
 
+        internal static void RestoreCursor()
+        {
+            RestoreCursorState();
+        }
+
+        private static void SaveCursorState()
+        {
+            if (_cursorSaved)
+                return;
+            _cursorVisibleBefore = Cursor.visible;
+            _cursorLockBefore = Cursor.lockState;
+            _cursorSaved = true;
+        }
+
+        private static void RestoreCursorState()
+        {
+            if (!_cursorSaved)
+                return;
+            Cursor.visible = _cursorVisibleBefore;
+            Cursor.lockState = _cursorLockBefore;
+            _cursorSaved = false;
+        }
+
         /********* Отрисовка *********/
 
         internal static void Draw()
@@ -163,12 +193,14 @@ namespace WinterWishlist
             if (!_open)
                 return;
 
+            bool areaOpen = false;
             try
             {
                 GUI.depth = 0;
                 HandleDrag();
                 GUI.Box(_rect, GUIContent.none);
                 GUILayout.BeginArea(new Rect(_rect.x + 8f, _rect.y + 8f, _rect.width - 16f, _rect.height - 16f));
+                areaOpen = true;
 
                 DrawHeader();
                 DrawTabs();
@@ -196,15 +228,49 @@ namespace WinterWishlist
                 }
 
                 DrawStatus();
-                GUILayout.EndArea();
             }
             catch (Exception e)
             {
-                if (Time.realtimeSinceStartup - _lastErrorLog > 5f)
+                LogDrawError(e);
+            }
+            finally
+            {
+                if (areaOpen)
                 {
-                    _lastErrorLog = Time.realtimeSinceStartup;
-                    WinterWishlistMod.Log.Error("Отрисовка окна: " + e);
+                    try
+                    {
+                        GUILayout.EndArea();
+                    }
+                    catch (Exception e)
+                    {
+                        LogDrawError(e);
+                    }
                 }
+            }
+        }
+
+        private static void LogDrawError(Exception e)
+        {
+            if (Time.realtimeSinceStartup - _lastDrawErrorLog > 5f)
+            {
+                _lastDrawErrorLog = Time.realtimeSinceStartup;
+                WinterWishlistMod.Log.Error("Отрисовка окна: " + e);
+            }
+        }
+
+        private static void CheatScroll(Action draw)
+        {
+            bool scrollOpen = false;
+            try
+            {
+                _cheatScroll = GUILayout.BeginScrollView(_cheatScroll, GUILayout.Height(_rect.height - 100f));
+                scrollOpen = true;
+                draw();
+            }
+            finally
+            {
+                if (scrollOpen)
+                    GUILayout.EndScrollView();
             }
         }
 
@@ -256,6 +322,7 @@ namespace WinterWishlist
             {
                 ItemCatalog.Rebuild();
                 FilterItems();
+                _scroll = Vector2.zero;
             }
             if (GUILayout.Button("X", GUILayout.Width(24f)))
                 SetOpen(false);
@@ -335,23 +402,31 @@ namespace WinterWishlist
         private static void DrawList()
         {
             float listHeight = Mathf.Max(80f, _rect.height - 16f - 24f - 28f - 26f - 26f - 30f - 20f);
-            _scroll = GUILayout.BeginScrollView(_scroll, GUILayout.Height(listHeight));
+            bool scrollOpen = false;
+            try
+            {
+                _scroll = GUILayout.BeginScrollView(_scroll, GUILayout.Height(listHeight));
+                scrollOpen = true;
 
-            int total = Filtered.Count;
-            int first = Mathf.Max(0, Mathf.FloorToInt(_scroll.y / RowHeight));
-            int visible = Mathf.CeilToInt(listHeight / RowHeight) + 1;
-            int last = Mathf.Min(total, first + visible);
+                int total = Filtered.Count;
+                int first = Mathf.Max(0, Mathf.FloorToInt(_scroll.y / RowHeight));
+                int visible = Mathf.CeilToInt(listHeight / RowHeight) + 1;
+                int last = Mathf.Min(total, first + visible);
 
-            if (first > 0)
-                GUILayout.Space(first * RowHeight);
+                if (first > 0)
+                    GUILayout.Space(first * RowHeight);
 
-            for (int i = first; i < last; i++)
-                DrawRow(Filtered[i]);
+                for (int i = first; i < last; i++)
+                    DrawRow(Filtered[i]);
 
-            if (last < total)
-                GUILayout.Space((total - last) * RowHeight);
-
-            GUILayout.EndScrollView();
+                if (last < total)
+                    GUILayout.Space((total - last) * RowHeight);
+            }
+            finally
+            {
+                if (scrollOpen)
+                    GUILayout.EndScrollView();
+            }
         }
 
         private static void DrawRow(ItemEntry entry)
@@ -398,7 +473,7 @@ namespace WinterWishlist
 
         private static Texture2D GetIcon(string id)
         {
-            if (IconCache.TryGetValue(id, out var cached))
+            if (IconCache.TryGetValue(id, out var cached) && cached != null)
                 return cached;
 
             Texture2D tex = null;
@@ -408,19 +483,28 @@ namespace WinterWishlist
             }
             catch (Exception e)
             {
-                if (Time.realtimeSinceStartup - _lastErrorLog > 10f)
+                if (Time.realtimeSinceStartup - _lastIconErrorLog > 10f)
                 {
-                    _lastErrorLog = Time.realtimeSinceStartup;
+                    _lastIconErrorLog = Time.realtimeSinceStartup;
                     WinterWishlistMod.Log.Warning("Иконка для " + id + ": " + e.Message);
                 }
             }
 
-            if (IconCache.Count >= IconCacheLimit && IconOrder.Count > 0)
+            if (tex == null)
+                return null;
+
+            while (IconCache.Count >= IconCacheLimit && IconOrder.Count > 0)
                 IconCache.Remove(IconOrder.Dequeue());
 
             IconCache[id] = tex;
             IconOrder.Enqueue(id);
             return tex;
+        }
+
+        internal static void ClearIconCache()
+        {
+            IconCache.Clear();
+            IconOrder.Clear();
         }
 
         private static void DrawSpawnPanel()
@@ -448,195 +532,190 @@ namespace WinterWishlist
 
         private static void DrawSkillsTab()
         {
-            _cheatScroll = GUILayout.BeginScrollView(_cheatScroll, GUILayout.Height(_rect.height - 100f));
-
-            GUILayout.Label("<b>" + UiLang.T("Уровни навыков", "Skill levels") + "</b>");
-            GUILayout.Space(4f);
-
-            var rows = SkillService.Rows();
-            if (rows.Count == 0)
+            CheatScroll(() =>
             {
-                GUILayout.Label(UiLang.T("Навыки недоступны (загрузи игру)", "Skills unavailable (load a game)"));
-            }
+                GUILayout.Label("<b>" + UiLang.T("Уровни навыков", "Skill levels") + "</b>");
+                GUILayout.Space(4f);
 
-            foreach (var row in rows)
-            {
-                GUILayout.BeginHorizontal();
-                GUILayout.Label(row.Name, GUILayout.Width(240f));
-                GUILayout.Label(row.TierName, GUILayout.Width(160f));
-                if (GUILayout.Button("MAX", GUILayout.Width(70f)))
+                var rows = SkillService.Rows();
+                if (rows.Count == 0)
                 {
-                    if (SkillService.Max(row.Skill))
-                    {
-                        SetStatus(UiLang.T("Навык прокачан: ", "Skill maxed: ") + row.Name);
-                        SkillService.Refresh();
-                    }
-                    else
-                    {
-                        SetStatus(UiLang.T("Не удалось прокачать навык", "Failed to max skill"));
-                    }
+                    GUILayout.Label(UiLang.T("Навыки недоступны (загрузи игру)", "Skills unavailable (load a game)"));
                 }
-                GUILayout.EndHorizontal();
-            }
 
-            GUILayout.Space(10f);
-            if (GUILayout.Button(UiLang.T("Прокачать все навыки на максимум", "Max out all skills")))
-            {
-                int done = SkillService.MaxAll();
-                SetStatus(done > 0
-                    ? UiLang.T("Прокачано навыков: ", "Skills maxed: ") + done
-                    : UiLang.T("Навыки недоступны (загрузи игру)", "Skills unavailable (load a game)"));
-            }
+                foreach (var row in rows)
+                {
+                    GUILayout.BeginHorizontal();
+                    GUILayout.Label(row.Name, GUILayout.Width(240f));
+                    GUILayout.Label(row.TierName, GUILayout.Width(160f));
+                    if (GUILayout.Button("MAX", GUILayout.Width(70f)))
+                    {
+                        if (SkillService.Max(row.Skill))
+                        {
+                            SetStatus(UiLang.T("Навык прокачан: ", "Skill maxed: ") + row.Name);
+                            SkillService.Refresh();
+                        }
+                        else
+                        {
+                            SetStatus(UiLang.T("Не удалось прокачать навык", "Failed to max skill"));
+                        }
+                    }
+                    GUILayout.EndHorizontal();
+                }
 
-            GUILayout.EndScrollView();
+                GUILayout.Space(10f);
+                if (GUILayout.Button(UiLang.T("Прокачать все навыки на максимум", "Max out all skills")))
+                {
+                    int done = SkillService.MaxAll();
+                    SetStatus(done > 0
+                        ? UiLang.T("Прокачано навыков: ", "Skills maxed: ") + done
+                        : UiLang.T("Навыки недоступны (загрузи игру)", "Skills unavailable (load a game)"));
+                }
+            });
         }
 
         /********* Вкладка «Игрок» *********/
 
         private static void DrawPlayerTab()
         {
-            _cheatScroll = GUILayout.BeginScrollView(_cheatScroll, GUILayout.Height(_rect.height - 100f));
+            CheatScroll(() =>
+            {
+                Section(UiLang.T("Постоянные эффекты", "Persistent effects"));
+                Toggle(UiLang.T("Бессмертие (неуязвимость + игнор ИИ)", "God mode (invulnerable + ignored by AI)"),
+                    CheatState.God, CheatState.SetGod);
+                Toggle(UiLang.T("Держать здоровье на максимуме", "Keep health full"),
+                    CheatState.KeepHealth, v => CheatState.KeepHealth = v);
+                Toggle(UiLang.T("Не голодать", "No hunger"),
+                    CheatState.NoHunger, v => CheatState.NoHunger = v);
+                Toggle(UiLang.T("Не испытывать жажду", "No thirst"),
+                    CheatState.NoThirst, v => CheatState.NoThirst = v);
+                Toggle(UiLang.T("Не уставать", "No fatigue"),
+                    CheatState.NoFatigue, v => CheatState.NoFatigue = v);
+                Toggle(UiLang.T("Не замерзать", "Never freeze"),
+                    CheatState.NoFreezing, v => CheatState.NoFreezing = v);
 
-            Section(UiLang.T("Постоянные эффекты", "Persistent effects"));
-            Toggle(UiLang.T("Бессмертие (неуязвимость + игнор ИИ)", "God mode (invulnerable + ignored by AI)"),
-                CheatState.God, CheatState.SetGod);
-            Toggle(UiLang.T("Держать здоровье на максимуме", "Keep health full"),
-                CheatState.KeepHealth, v => CheatState.KeepHealth = v);
-            Toggle(UiLang.T("Не голодать", "No hunger"),
-                CheatState.NoHunger, v => CheatState.NoHunger = v);
-            Toggle(UiLang.T("Не испытывать жажду", "No thirst"),
-                CheatState.NoThirst, v => CheatState.NoThirst = v);
-            Toggle(UiLang.T("Не уставать", "No fatigue"),
-                CheatState.NoFatigue, v => CheatState.NoFatigue = v);
-            Toggle(UiLang.T("Не замерзать", "Never freeze"),
-                CheatState.NoFreezing, v => CheatState.NoFreezing = v);
+                GUILayout.Space(10f);
+                Section(UiLang.T("Разово", "One-shot"));
+                GUILayout.BeginHorizontal();
+                if (GUILayout.Button(UiLang.T("Полное здоровье", "Full health")))
+                    SetStatus(PlayerService.FullHealth(out string error)
+                        ? UiLang.T("Здоровье восстановлено", "Health restored")
+                        : UiLang.Failed + ": " + error);
+                if (GUILayout.Button(UiLang.T("Восстановить силы", "Restore needs")))
+                    SetStatus(PlayerService.RestoreAll(out string error2)
+                        ? UiLang.T("Голод, жажда, усталость и тепло восстановлены", "Needs restored")
+                        : UiLang.Failed + ": " + error2);
+                GUILayout.EndHorizontal();
 
-            GUILayout.Space(10f);
-            Section(UiLang.T("Разово", "One-shot"));
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button(UiLang.T("Полное здоровье", "Full health")))
-                SetStatus(PlayerService.FullHealth(out string error)
-                    ? UiLang.T("Здоровье восстановлено", "Health restored")
-                    : UiLang.Failed + ": " + error);
-            if (GUILayout.Button(UiLang.T("Восстановить силы", "Restore needs")))
-                SetStatus(PlayerService.RestoreAll(out string error2)
-                    ? UiLang.T("Голод, жажда, усталость и тепло восстановлены", "Needs restored")
-                    : UiLang.Failed + ": " + error2);
-            GUILayout.EndHorizontal();
-
-            GUILayout.Space(6f);
-            if (GUILayout.Button(UiLang.T("Выдать лучшую одежду", "Give best clothing")))
-                SetStatus(ItemService.GiveBestClothing());
-
-            GUILayout.EndScrollView();
+                GUILayout.Space(6f);
+                if (GUILayout.Button(UiLang.T("Выдать лучшую одежду", "Give best clothing")))
+                    SetStatus(ItemService.GiveBestClothing());
+            });
         }
 
         /********* Вкладка «Движение» *********/
 
         private static void DrawMovementTab()
         {
-            _cheatScroll = GUILayout.BeginScrollView(_cheatScroll, GUILayout.Height(_rect.height - 100f));
-
-            Section(UiLang.T("Движение", "Movement"));
-            Toggle(UiLang.T("Бесконечный спринт", "Unlimited sprint"),
-                CheatState.UnlimitedSprint, CheatState.SetUnlimitedSprint);
-            Toggle(UiLang.T("Бесконечная выносливость", "Infinite stamina"),
-                CheatState.UnlimitedStamina, v => CheatState.UnlimitedStamina = v);
-            Toggle(UiLang.T("Бесконечная грузоподъёмность", "Infinite carry weight"),
-                CheatState.UnlimitedCarry, CheatState.SetUnlimitedCarry);
-            Toggle(UiLang.T("Без растяжений и вывихов", "No sprains"),
-                CheatState.NoSprains, CheatState.SetNoSprains);
-
-            GUILayout.Space(10f);
-            Section(UiLang.T("Полёт (экспериментально)", "Flight (experimental)"));
-            if (GUILayout.Button(MovementService.Flying
-                    ? UiLang.T("Выключить полёт", "Disable flight")
-                    : UiLang.T("Включить полёт", "Enable flight")))
+            CheatScroll(() =>
             {
-                SetStatus(MovementService.ToggleFly());
-            }
+                Section(UiLang.T("Движение", "Movement"));
+                Toggle(UiLang.T("Бесконечный спринт", "Unlimited sprint"),
+                    CheatState.UnlimitedSprint, CheatState.SetUnlimitedSprint);
+                Toggle(UiLang.T("Бесконечная выносливость", "Infinite stamina"),
+                    CheatState.UnlimitedStamina, v => CheatState.UnlimitedStamina = v);
+                Toggle(UiLang.T("Бесконечная грузоподъёмность", "Infinite carry weight"),
+                    CheatState.UnlimitedCarry, CheatState.SetUnlimitedCarry);
+                Toggle(UiLang.T("Без растяжений и вывихов", "No sprains"),
+                    CheatState.NoSprains, CheatState.SetNoSprains);
 
-            GUILayout.EndScrollView();
+                GUILayout.Space(10f);
+                Section(UiLang.T("Полёт (экспериментально)", "Flight (experimental)"));
+                if (GUILayout.Button(MovementService.Flying
+                        ? UiLang.T("Выключить полёт", "Disable flight")
+                        : UiLang.T("Включить полёт", "Enable flight")))
+                {
+                    SetStatus(MovementService.ToggleFly());
+                }
+            });
         }
 
         /********* Вкладка «Мир» *********/
 
         private static void DrawWorldTab()
         {
-            _cheatScroll = GUILayout.BeginScrollView(_cheatScroll, GUILayout.Height(_rect.height - 100f));
+            CheatScroll(() =>
+            {
+                Section(UiLang.T("Карта", "Map"));
+                if (GUILayout.Button(UiLang.T("Раскрыть туман текущего региона", "Reveal current region fog")))
+                    SetStatus(WorldService.RevealCurrentScene());
+                if (GUILayout.Button(UiLang.T("Разблокировать карту текущего региона", "Unlock current region map")))
+                    SetStatus(WorldService.UnlockCurrentScene());
+                if (GUILayout.Button(UiLang.T("Разблокировать и раскрыть все регионы", "Unlock and reveal all regions")))
+                    SetStatus(WorldService.UnlockAllRegions());
 
-            Section(UiLang.T("Карта", "Map"));
-            if (GUILayout.Button(UiLang.T("Раскрыть туман текущего региона", "Reveal current region fog")))
-                SetStatus(WorldService.RevealCurrentScene());
-            if (GUILayout.Button(UiLang.T("Разблокировать карту текущего региона", "Unlock current region map")))
-                SetStatus(WorldService.UnlockCurrentScene());
-            if (GUILayout.Button(UiLang.T("Разблокировать и раскрыть все регионы", "Unlock and reveal all regions")))
-                SetStatus(WorldService.UnlockAllRegions());
+                GUILayout.Space(10f);
+                Section(UiLang.T("Время суток", "Time of day"));
+                GUILayout.BeginHorizontal();
+                _timeOfDay = GUILayout.HorizontalSlider(_timeOfDay, 0f, 1f, GUILayout.ExpandWidth(true));
+                GUILayout.Label(Mathf.RoundToInt(_timeOfDay * 24f).ToString("00") + ":00", GUILayout.Width(50f));
+                if (GUILayout.Button(UiLang.T("Установить", "Apply"), GUILayout.Width(110f)))
+                    SetStatus(WorldService.SetTime(_timeOfDay));
+                GUILayout.EndHorizontal();
 
-            GUILayout.Space(10f);
-            Section(UiLang.T("Время суток", "Time of day"));
-            GUILayout.BeginHorizontal();
-            _timeOfDay = GUILayout.HorizontalSlider(_timeOfDay, 0f, 1f, GUILayout.ExpandWidth(true));
-            GUILayout.Label(Mathf.RoundToInt(_timeOfDay * 24f).ToString("00") + ":00", GUILayout.Width(50f));
-            if (GUILayout.Button(UiLang.T("Установить", "Apply"), GUILayout.Width(110f)))
-                SetStatus(WorldService.SetTime(_timeOfDay));
-            GUILayout.EndHorizontal();
+                GUILayout.BeginHorizontal();
+                if (GUILayout.Button(UiLang.T("Рассвет", "Dawn")))
+                    SetStatus(WorldService.SetTime(0.25f));
+                if (GUILayout.Button(UiLang.T("Полдень", "Noon")))
+                    SetStatus(WorldService.SetTime(0.5f));
+                if (GUILayout.Button(UiLang.T("Закат", "Dusk")))
+                    SetStatus(WorldService.SetTime(0.75f));
+                if (GUILayout.Button(UiLang.T("Полночь", "Midnight")))
+                    SetStatus(WorldService.SetTime(0.0f));
+                GUILayout.EndHorizontal();
 
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button(UiLang.T("Рассвет", "Dawn")))
-                SetStatus(WorldService.SetTime(0.25f));
-            if (GUILayout.Button(UiLang.T("Полдень", "Noon")))
-                SetStatus(WorldService.SetTime(0.5f));
-            if (GUILayout.Button(UiLang.T("Закат", "Dusk")))
-                SetStatus(WorldService.SetTime(0.75f));
-            if (GUILayout.Button(UiLang.T("Полночь", "Midnight")))
-                SetStatus(WorldService.SetTime(0.0f));
-            GUILayout.EndHorizontal();
-
-            GUILayout.Space(10f);
-            Section(UiLang.T("Погода", "Weather"));
-            if (GUILayout.Button(UiLang.T("Сделать тепло", "Make it warm")))
-                SetStatus(WorldService.WarmWeather());
-
-            GUILayout.EndScrollView();
+                GUILayout.Space(10f);
+                Section(UiLang.T("Погода", "Weather"));
+                if (GUILayout.Button(UiLang.T("Сделать тепло", "Make it warm")))
+                    SetStatus(WorldService.WarmWeather());
+            });
         }
 
         /********* Вкладка «Болезни» *********/
 
         private static void DrawAilmentsTab()
         {
-            _cheatScroll = GUILayout.BeginScrollView(_cheatScroll, GUILayout.Height(_rect.height - 100f));
-
-            if (Time.realtimeSinceStartup > _afflictionsNext)
+            CheatScroll(() =>
             {
-                _afflictionsNext = Time.realtimeSinceStartup + 1f;
-                _afflictions = AfflictionService.Active();
-            }
+                if (Time.realtimeSinceStartup > _afflictionsNext)
+                {
+                    _afflictionsNext = Time.realtimeSinceStartup + 1f;
+                    _afflictions = AfflictionService.Active();
+                }
 
-            Section(UiLang.T("Активные болезни и травмы", "Active ailments"));
-            if (_afflictions.Count == 0)
-                GUILayout.Label(UiLang.T("Активных болезней нет", "No active ailments"));
-            else
-            {
-                foreach (var name in _afflictions)
-                    GUILayout.Label("• " + name);
-            }
+                Section(UiLang.T("Активные болезни и травмы", "Active ailments"));
+                if (_afflictions.Count == 0)
+                    GUILayout.Label(UiLang.T("Активных болезней нет", "No active ailments"));
+                else
+                {
+                    foreach (var name in _afflictions)
+                        GUILayout.Label("• " + name);
+                }
 
-            GUILayout.Space(10f);
-            if (GUILayout.Button(UiLang.T("Вылечить всё", "Cure everything")))
-            {
-                SetStatus(AfflictionService.CureAll());
-                _afflictionsNext = 0f;
-            }
+                GUILayout.Space(10f);
+                if (GUILayout.Button(UiLang.T("Вылечить всё", "Cure everything")))
+                {
+                    SetStatus(AfflictionService.CureAll());
+                    _afflictionsNext = 0f;
+                }
 
-            GUILayout.Space(10f);
-            Section(UiLang.T("Постоянная защита", "Permanent protection"));
-            Toggle(UiLang.T("Подавить обморожение", "Suppress frostbite"),
-                CheatState.SuppressFrostbite, CheatState.SetSuppressFrostbite);
-            Toggle(UiLang.T("Подавить гипотермию", "Suppress hypothermia"),
-                CheatState.SuppressHypothermia, CheatState.SetSuppressHypothermia);
-
-            GUILayout.EndScrollView();
+                GUILayout.Space(10f);
+                Section(UiLang.T("Постоянная защита", "Permanent protection"));
+                Toggle(UiLang.T("Подавить обморожение", "Suppress frostbite"),
+                    CheatState.SuppressFrostbite, CheatState.SetSuppressFrostbite);
+                Toggle(UiLang.T("Подавить гипотермию", "Suppress hypothermia"),
+                    CheatState.SuppressHypothermia, CheatState.SetSuppressHypothermia);
+            });
         }
 
         /********* Общее *********/

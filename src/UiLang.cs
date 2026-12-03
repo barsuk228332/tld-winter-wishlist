@@ -14,6 +14,11 @@ namespace WinterWishlist
             }
         }
 
+        internal static void Invalidate()
+        {
+            _lang = null;
+        }
+
         internal static bool Ru => Lang == "ru";
 
         internal static string T(string ru, string en) => Ru ? ru : en;
