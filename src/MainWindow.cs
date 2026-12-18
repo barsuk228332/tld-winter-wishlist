@@ -68,6 +68,7 @@ namespace WinterWishlist
                 UiLang.T("Движение", "Movement"),
                 UiLang.T("Мир", "World"),
                 UiLang.T("Болезни", "Ailments"),
+                UiLang.T("Прогресс", "Progress"),
             };
         }
 
@@ -222,8 +223,11 @@ namespace WinterWishlist
                     case 4:
                         DrawWorldTab();
                         break;
-                    default:
+                    case 5:
                         DrawAilmentsTab();
+                        break;
+                    default:
+                        DrawProgressTab();
                         break;
                 }
 
@@ -715,6 +719,37 @@ namespace WinterWishlist
                     CheatState.SuppressFrostbite, CheatState.SetSuppressFrostbite);
                 Toggle(UiLang.T("Подавить гипотермию", "Suppress hypothermia"),
                     CheatState.SuppressHypothermia, CheatState.SetSuppressHypothermia);
+            });
+        }
+
+        /********* Вкладка «Прогресс» *********/
+
+        private static void DrawProgressTab()
+        {
+            CheatScroll(() =>
+            {
+                Section(UiLang.T("Подвиги", "Feats"));
+                GUILayout.Label(UiLang.T(
+                    "Ставит 100 % всем подвигам. Сохраняется в профиль, а не в текущее сохранение.",
+                    "Sets 100 % progress for every feat. Saved to the profile, not to the current save."));
+                if (GUILayout.Button(UiLang.T("Открыть все подвиги", "Unlock all feats")))
+                    SetStatus(ProgressService.UnlockAllFeats());
+
+                GUILayout.Space(10f);
+                Section(UiLang.T("Значки за испытания", "Challenge badges"));
+                GUILayout.Label(UiLang.T(
+                    "Открывает все значки испытаний, включая DLC и события. Пишется в профиль.",
+                    "Unlocks every challenge badge, including DLC and events. Saved to the profile."));
+                if (GUILayout.Button(UiLang.T("Открыть все значки", "Unlock all badges")))
+                    SetStatus(ProgressService.UnlockAllBadges());
+
+                GUILayout.Space(10f);
+                Section(UiLang.T("Рецепты и крафты", "Recipes & blueprints"));
+                GUILayout.Label(UiLang.T(
+                    "Открывает все чертежи верстаков и кулинарные рецепты. Сохраняется вместе с текущим сохранением.",
+                    "Unlocks every crafting blueprint and cooking recipe. Saved with the current save."));
+                if (GUILayout.Button(UiLang.T("Открыть все рецепты и крафты", "Unlock all recipes & blueprints")))
+                    SetStatus(ProgressService.UnlockAllRecipes());
             });
         }
 
